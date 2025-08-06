@@ -7,7 +7,7 @@ sudo dnf update -y
 ########################
 ## Install basic apps ##
 ########################
-sudo dnf install -y tar unzip gcc make git gh jq
+sudo dnf install -y tar unzip gcc make git gh jq helm
 
 
 ############
@@ -120,7 +120,32 @@ kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisione
 # Make this storage class (local-path) the default:
 kubectl patch storageclass local-path -p '{"metadata": {"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
 
-# Install helm
-sudo dnf install -y helm
 
+#########################
+## Metal Load Balancer ##
+#########################
 
+# see what changes would be made, returns nonzero returncode if different
+kubectl get configmap kube-proxy -n kube-system -o yaml | \
+sed -e "s/strictARP: false/strictARP: true/" | \
+kubectl diff -f - -n kube-system
+
+# actually apply the changes, returns nonzero returncode on errors only
+kubectl get configmap kube-proxy -n kube-system -o yaml | \
+sed -e "s/strictARP: false/strictARP: true/" | \
+kubectl apply -f - -n kube-system
+
+# Get the latest MetalLB release tag:
+MetalLB_RTAG=$(curl -s https://api.github.com/repos/metallb/metallb/releases/latest|grep tag_name|cut -d '"' -f 4|sed 's/v//')
+
+# Create directory where manifests will be downloaded to.
+mkdir ~/metallb && cd ~/metallb
+
+# Download MetalLB installation manifest:
+wget https://raw.githubusercontent.com/metallb/metallb/v$MetalLB_RTAG/config/manifests/metallb-native.yaml
+
+# Install MetalLB Load Balancer on Kubernetes cluster
+kubectl apply -f metallb-native.yaml
+
+# Check pods
+kubectl get pods  -n metallb-system
